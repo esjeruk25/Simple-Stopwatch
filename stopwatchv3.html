@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Multi-Stopwatch</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&family=Roboto+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    .time-display, .font-mono { font-family: 'Roboto Mono', monospace; }
+    /* Custom scrollbar for lap times */
+    .laps-container::-webkit-scrollbar { width: 8px; }
+    .laps-container::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 10px; }
+    .laps-container::-webkit-scrollbar-thumb { background: #888; border-radius: 10px; }
+    .laps-container::-webkit-scrollbar-thumb:hover { background: #555; }
+    /* Modal transition */
+    #exportModal { transition: opacity 0.3s ease-in-out; }
+    /* Style for flagged laps */
+    .flagged-lap { text-decoration: line-through; background-color: #fee2e2; color: #9ca3af; }
+    .flagged-lap .font-mono, .flagged-lap .font-semibold, .flagged-lap .text-orange-600 { color: #9ca3af !important; }
+  </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+  <div class="container mx-auto p-4 md:p-8">
+    <!-- Header -->
+    <header class="text-center mb-8">
+      <h1 class="text-4xl font-bold text-gray-900">Multi-Stopwatch</h1>
+      <p class="text-gray-600 mt-2">Create and manage multiple timers for your races.</p>
+    </header>
+
+    <!-- Controls -->
+    <div class="flex flex-wrap justify-center items-center gap-4 mb-8">
+      <button id="addStopwatchBtn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-6 rounded-lg shadow-md transform hover:scale-105 transition-transform duration-200 flex items-center">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+        </svg>
+        Add Stopwatch
+      </button>
+      <div class="flex gap-2 p-1 bg-gray-200 rounded-lg">
+        <button id="startAllBtn" class="bg-green-500 hover:bg-green-600 text-white font-semibold py-2 px-4 rounded-md transition-colors flex-grow">Start All</button>
+        <button id="pauseAllBtn" class="bg-yellow-500 hover:bg-yellow-600 text-white font-semibold py-2 px-4 rounded-md transition-colors flex-grow">Pause All</button>
+        <button id="resetAllBtn" class="bg-red-500 hover:bg-red-600 text-white font-semibold py-2 px-4 rounded-md transition-colors flex-grow">Reset All</button>
+      </div>
+    </div>
+
+    <!-- Stopwatch Grid -->
+    <div id="stopwatchContainer" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6"></div>
+  </div>
+
+  <!-- Footer -->
+  <footer class="text-center py-4">
+    <p class="text-gray-500 text-sm">Made by LeleTheMonke</p>
+  </footer>
+
+  <!-- Export Modal -->
+  <div id="exportModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-lg p-6">
+      <h3 class="text-xl font-semibold mb-4">Export Lap Times</h3>
+      <textarea id="exportData" class="w-full h-64 border border-gray-300 rounded-md p-2 font-mono text-sm bg-gray-50" readonly></textarea>
+      <div class="mt-4 flex justify-end gap-3">
+        <button id="copyExportBtn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg">Copy to Clipboard</button>
+        <button id="closeExportBtn" class="bg-gray-300 hover:bg-gray-400 text-gray-800 font-bold py-2 px-4 rounded-lg">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- HTML Template for a single stopwatch -->
+  <template id="stopwatchTemplate">
+    <div class="stopwatch-card bg-white rounded-xl shadow-lg p-6 flex flex-col transition-all duration-300">
+      <div class="flex justify-between items-center mb-4">
+        <h2 class="stopwatch-title text-xl font-bold text-gray-700 rounded transition-colors duration-200 px-2 -mx-2 hover:bg-gray-200 focus:bg-gray-200 focus:outline-none" contenteditable="true">Stopwatch</h2>
+        <button class="remove-btn text-gray-400 hover:text-red-500 transition-colors">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Time Display -->
+      <div class="time-display text-5xl font-bold text-center my-4 text-gray-900">00:00:00.000</div>
+
+      <!-- Controls -->
+      <div class="flex flex-col gap-3 mb-4">
+        <button class="start-pause-btn bg-green-500 hover:bg-green-600 text-white font-semibold py-2 px-4 rounded-lg transition-colors w-full">Start</button>
+        <div class="grid grid-cols-3 gap-3">
+          <button class="lap-btn bg-gray-200 hover:bg-gray-300 text-gray-800 font-semibold py-2 px-4 rounded-lg transition-colors" disabled>Lap</button>
+          <button class="driver-switch-btn bg-gray-200 hover:bg-gray-300 text-gray-800 font-semibold py-2 px-4 rounded-lg transition-colors" disabled>Switch</button>
+          <button class="reset-btn bg-gray-200 hover:bg-gray-300 text-gray-800 font-semibold py-2 px-4 rounded-lg transition-colors" disabled>Reset</button>
+        </div>
+      </div>
+
+      <!-- Stats Section -->
+      <div class="border-t border-gray-200 pt-3">
+        <div class="flex justify-around text-center mb-3 text-sm">
+          <div>
+            <div class="text-gray-500">Fastest Lap</div>
+            <div class="font-semibold text-indigo-600 fastest-lap-display font-mono">00:00:00.000</div>
+          </div>
+          <div>
+            <div class="text-gray-500">Average Lap</div>
+            <div class="font-semibold text-green-600 avg-lap-display font-mono">00:00:00.000</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Laps Section -->
+      <div class="border-t border-gray-200 pt-4 flex-grow flex flex-col min-h-0">
+        <div class="flex justify-between items-center mb-2">
+          <h3 class="text-lg font-semibold text-gray-600">Lap Times</h3>
+          <div class="flex items-center gap-4">
+            <button class="export-btn text-sm text-blue-500 hover:text-blue-700 disabled:text-gray-300 disabled:cursor-not-allowed transition-colors" disabled>Export</button>
+            <button class="delete-lap-btn text-sm text-red-500 hover:text-red-700 disabled:text-gray-300 disabled:cursor-not-allowed transition-colors" disabled>Delete Last</button>
+          </div>
+        </div>
+        <div class="laps-container flex-grow overflow-y-auto bg-gray-50 p-1 rounded-lg min-h-[100px] max-h-48">
+          <table class="w-full text-sm text-left">
+            <thead class="text-xs text-gray-700 uppercase bg-gray-100 sticky top-0">
+              <tr>
+                <th scope="col" class="px-1 py-2"></th>
+                <th scope="col" class="px-2 py-2">Lap</th>
+                <th scope="col" class="px-2 py-2 text-center">Lap Time</th>
+                <!-- NEW column -->
+                <th scope="col" class="px-2 py-2 text-center">± Prev</th>
+                <th scope="col" class="px-2 py-2 text-right">Total Time</th>
+              </tr>
+            </thead>
+            <tbody class="laps-list text-gray-800"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      const stopwatchContainer = document.getElementById('stopwatchContainer');
+      const addStopwatchBtn = document.getElementById('addStopwatchBtn');
+      const stopwatchTemplate = document.getElementById('stopwatchTemplate');
+
+      const startAllBtn = document.getElementById('startAllBtn');
+      const pauseAllBtn = document.getElementById('pauseAllBtn');
+      const resetAllBtn = document.getElementById('resetAllBtn');
+
+      const exportModal = document.getElementById('exportModal');
+      const exportDataTextarea = document.getElementById('exportData');
+      const copyExportBtn = document.getElementById('copyExportBtn');
+      const closeExportBtn = document.getElementById('closeExportBtn');
+
+      let stopwatchIdCounter = 0;
+      const stopwatches = new Map();
+
+      // ---- helpers ----
+      function formatTime(ms) {
+        const d = new Date(ms);
+        const m = String(d.getUTCMinutes()).padStart(2, '0');
+        const s = String(d.getUTCSeconds()).padStart(2, '0');
+        const ms3 = String(d.getUTCMilliseconds()).padStart(3, '0');
+        return `${m}:${s}.${ms3}`;
+      }
+      // Export format M:SS.mmm (no leading zero on minutes)
+      function formatLapTimeForExport(ms) {
+        const d = new Date(ms);
+        const m = d.getUTCMinutes();
+        const s = String(d.getUTCSeconds()).padStart(2, '0');
+        const ms3 = String(d.getUTCMilliseconds()).padStart(3, '0');
+        return `${m}:${s}.${ms3}`;
+      }
+      // Signed seconds with 3 decimals; null => dash
+      function formatDelta(ms) {
+        if (ms === null || ms === undefined) return '—';
+        const sign = ms > 0 ? '+' : ms < 0 ? '−' : '±';
+        const secs = Math.abs(ms) / 1000;
+        return `${sign}${secs.toFixed(3)}s`;
+      }
+
+      // ---- core ----
+      function createStopwatch() {
+        const id = ++stopwatchIdCounter;
+        const node = stopwatchTemplate.content.cloneNode(true);
+        const card = node.querySelector('.stopwatch-card');
+        card.dataset.id = id;
+        stopwatchContainer.appendChild(node);
+
+        // entrance animation
+        card.style.opacity = 0;
+        card.style.transform = 'translateY(20px)';
+        requestAnimationFrame(() => {
+          card.style.opacity = 1;
+          card.style.transform = 'translateY(0)';
+        });
+
+        const timeDisplay = card.querySelector('.time-display');
+        const startPauseBtn = card.querySelector('.start-pause-btn');
+        const lapBtn = card.querySelector('.lap-btn');
+        const driverSwitchBtn = card.querySelector('.driver-switch-btn');
+        const resetBtn = card.querySelector('.reset-btn');
+        const lapsList = card.querySelector('.laps-list');
+        const removeBtn = card.querySelector('.remove-btn');
+        const deleteLapBtn = card.querySelector('.delete-lap-btn');
+        const exportBtn = card.querySelector('.export-btn');
+        const title = card.querySelector('.stopwatch-title');
+        const fastestLapDisplay = card.querySelector('.fastest-lap-display');
+        const avgLapDisplay = card.querySelector('.avg-lap-display');
+
+        const defaultTitle = `Stopwatch ${id}`;
+        title.textContent = defaultTitle;
+
+        title.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') { e.preventDefault(); title.blur(); }
+        });
+        title.addEventListener('blur', () => {
+          if (title.textContent.trim() === '') title.textContent = defaultTitle;
+        });
+
+        let timer = null;
+        let startTime = 0;
+        let elapsedTime = 0;
+        let isRunning = false;
+        // lap objects: { totalTime, duration, type, flagged }
+        let laps = [];
+        let fastestLapTime = Infinity;
+
+        function updateDisplay() {
+          const now = Date.now();
+          elapsedTime = isRunning ? elapsedTime + (now - startTime) : elapsedTime;
+          startTime = now;
+          timeDisplay.textContent = formatTime(elapsedTime);
+        }
+
+        function updateStats() {
+          const valid = laps.filter(l => !l.flagged);
+          exportBtn.disabled = laps.length === 0;
+
+          if (valid.length === 0) {
+            fastestLapTime = Infinity;
+            fastestLapDisplay.textContent = formatTime(0);
+            avgLapDisplay.textContent = formatTime(0);
+            return;
+          }
+          let sum = 0;
+          fastestLapTime = Infinity;
+          for (const l of valid) {
+            sum += l.duration;
+            if (l.duration < fastestLapTime) fastestLapTime = l.duration;
+          }
+          const avg = sum / valid.length;
+          fastestLapDisplay.textContent = formatTime(fastestLapTime);
+          avgLapDisplay.textContent = formatTime(avg);
+        }
+
+        // rebuild rows so ±Prev recomputes after flag/delete
+        function renderLaps() {
+          lapsList.innerHTML = '';
+
+          const rows = [];
+          const prevValidIndex = (i) => {
+            for (let j = i - 1; j >= 0; j--) if (!laps[j].flagged) return j;
+            return -1;
+          };
+
+          laps.forEach((lap, i) => {
+            const tr = document.createElement('tr');
+            tr.className = 'border-b border-gray-200';
+            if (lap.flagged) tr.classList.add('flagged-lap');
+            if (lap.type === 'switch') tr.classList.add('bg-orange-50');
+
+            // flag button
+            const flagTd = document.createElement('td');
+            flagTd.className = 'px-1 py-2';
+            const flagBtn = document.createElement('button');
+            flagBtn.className = 'text-gray-400 hover:text-red-500 transition-colors' + (lap.flagged ? ' text-red-500' : '');
+            flagBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path d="M4 3a1 1 0 00-1 1v11a1 1 0 001.555.832l1.332-.888A2.5 2.5 0 018.5 14H15a1 1 0 001-1V4a1 1 0 00-1-1H4z" /></svg>`;
+            flagBtn.addEventListener('click', () => { laps[i].flagged = !laps[i].flagged; renderLaps(); updateStats(); });
+            flagTd.appendChild(flagBtn);
+
+            // lap label
+            const labelTd = document.createElement('td');
+            labelTd.className = 'px-2 py-2';
+            if (lap.type === 'switch') {
+              labelTd.innerHTML = `<span class="font-semibold text-orange-600">Switch (${i + 1})</span>`;
+            } else {
+              labelTd.textContent = i + 1;
+            }
+
+            // lap time
+            const lapTd = document.createElement('td');
+            lapTd.className = 'px-2 py-2 text-center font-mono';
+            lapTd.textContent = formatTime(lap.duration);
+
+            // delta vs previous valid lap
+            const deltaTd = document.createElement('td');
+            deltaTd.className = 'px-2 py-2 text-center font-mono';
+            const pvi = prevValidIndex(i);
+            const delta = pvi !== -1 ? lap.duration - laps[pvi].duration : null;
+            deltaTd.textContent = formatDelta(delta);
+            if (delta === null) deltaTd.classList.add('text-gray-400');
+            else if (delta > 0) deltaTd.classList.add('text-red-600');
+            else if (delta < 0) deltaTd.classList.add('text-green-600');
+            else deltaTd.classList.add('text-gray-600');
+
+            // cumulative total time
+            const totalTd = document.createElement('td');
+            totalTd.className = 'px-2 py-2 text-right font-mono';
+            totalTd.textContent = formatTime(lap.totalTime);
+
+            tr.append(flagTd, labelTd, lapTd, deltaTd, totalTd);
+            rows.push(tr);
+          });
+
+          // newest first (like your original prepend behavior)
+          rows.reverse().forEach(r => lapsList.appendChild(r));
+          deleteLapBtn.disabled = laps.length === 0;
+        }
+
+        function recordEvent(type) {
+          if (!isRunning) return;
+          const eventTime = elapsedTime;
+          const lastTotal = laps.length ? laps[laps.length - 1].totalTime : 0;
+          const duration = eventTime - lastTotal;
+          laps.push({ totalTime: eventTime, duration, type, flagged: false });
+          renderLaps();
+          updateStats();
+        }
+
+function generateExportText() {
+  const prevValidIndex = (i) => {
+    for (let j = i - 1; j >= 0; j--) if (!laps[j].flagged) return j;
+    return -1;
+  };
+
+  let out = `Stopwatch Lap Times (${title.textContent})\n\n`;
+  laps.forEach((lap, i) => {
+    const lapNum = i + 1;
+    const note = lap.flagged ? ' (Flagged)' : '';
+    const pvi = prevValidIndex(i);
+    const delta = pvi !== -1 ? lap.duration - laps[pvi].duration : null;
+    const deltaStr = formatDelta(delta);
+
+    // NEW format with "Lap N"
+    out += `Lap ${lapNum} - ${formatLapTimeForExport(lap.duration)} - ${deltaStr} - ${formatTime(lap.totalTime)}${note}\n`;
+  });
+
+  out += '\n';
+  const valid = laps.filter(l => !l.flagged);
+  if (valid.length) {
+    const fastest = valid.reduce((f, c) => (c.duration < f.duration ? c : f));
+    const fastestIdx = laps.indexOf(fastest);
+    out += `Fastest lap: Lap ${fastestIdx + 1} — ${formatLapTimeForExport(fastest.duration)}\n`;
+    const total = valid.reduce((s, l) => s + l.duration, 0);
+    const avg = total / valid.length;
+    out += `Average lap (${valid.length} valid laps): ${formatLapTimeForExport(avg)}\n`;
+  }
+  return out;
+}
+
+
+        const controls = {
+          start() {
+            if (isRunning) return;
+            isRunning = true;
+            startTime = Date.now();
+            timer = setInterval(updateDisplay, 10);
+            startPauseBtn.textContent = 'Pause';
+            startPauseBtn.classList.remove('bg-green-500','hover:bg-green-600');
+            startPauseBtn.classList.add('bg-yellow-500','hover:bg-yellow-600');
+            lapBtn.disabled = false;
+            driverSwitchBtn.disabled = false;
+            resetBtn.disabled = false;
+            lapBtn.classList.remove('bg-gray-200','hover:bg-gray-300');
+            lapBtn.classList.add('bg-indigo-500','hover:bg-indigo-600','text-white');
+            driverSwitchBtn.classList.remove('bg-gray-200','hover:bg-gray-300');
+            driverSwitchBtn.classList.add('bg-orange-500','hover:bg-orange-600','text-white');
+            resetBtn.classList.remove('bg-gray-200','hover:bg-gray-300');
+            resetBtn.classList.add('bg-red-500','hover:bg-red-600','text-white');
+          },
+          pause() {
+            if (!isRunning) return;
+            isRunning = false;
+            clearInterval(timer);
+            updateDisplay();
+            startPauseBtn.textContent = 'Start';
+            startPauseBtn.classList.remove('bg-yellow-500','hover:bg-yellow-600');
+            startPauseBtn.classList.add('bg-green-500','hover:bg-green-600');
+          },
+          toggleStartPause() { isRunning ? this.pause() : this.start(); },
+          reset() {
+            this.pause();
+            elapsedTime = 0;
+            laps = [];
+            timeDisplay.textContent = formatTime(0);
+            lapBtn.disabled = true;
+            driverSwitchBtn.disabled = true;
+            resetBtn.disabled = true;
+            lapBtn.classList.add('bg-gray-200','hover:bg-gray-300');
+            lapBtn.classList.remove('bg-indigo-500','hover:bg-indigo-600','text-white');
+            driverSwitchBtn.classList.add('bg-gray-200','hover:bg-gray-300');
+            driverSwitchBtn.classList.remove('bg-orange-500','hover:bg-orange-600','text-white');
+            resetBtn.classList.add('bg-gray-200','hover:bg-gray-300');
+            resetBtn.classList.remove('bg-red-500','hover:bg-red-600','text-white');
+            renderLaps();
+            updateStats();
+          },
+          lap() { recordEvent('lap'); },
+          driverSwitch() { recordEvent('switch'); },
+          deleteLastLap() { if (!laps.length) return; laps.pop(); renderLaps(); updateStats(); },
+          remove() {
+            clearInterval(timer);
+            stopwatches.delete(id);
+            card.style.opacity = 0;
+            card.style.transform = 'scale(0.9)';
+            card.addEventListener('transitionend', () => card.remove());
+          },
+          export() {
+            exportDataTextarea.value = generateExportText();
+            exportModal.classList.remove('hidden');
+          }
+        };
+
+        startPauseBtn.addEventListener('click', () => controls.toggleStartPause());
+        lapBtn.addEventListener('click', () => controls.lap());
+        driverSwitchBtn.addEventListener('click', () => controls.driverSwitch());
+        resetBtn.addEventListener('click', () => controls.reset());
+        removeBtn.addEventListener('click', () => controls.remove());
+        deleteLapBtn.addEventListener('click', () => controls.deleteLastLap());
+        exportBtn.addEventListener('click', () => controls.export());
+
+        stopwatches.set(id, controls);
+      }
+
+      // --- modal logic ---
+      function closeModal() { exportModal.classList.add('hidden'); }
+      closeExportBtn.addEventListener('click', closeModal);
+      exportModal.addEventListener('click', (e) => { if (e.target === exportModal) closeModal(); });
+      copyExportBtn.addEventListener('click', () => {
+        exportDataTextarea.select();
+        document.execCommand('copy');
+        copyExportBtn.textContent = 'Copied!';
+        setTimeout(() => { copyExportBtn.textContent = 'Copy to Clipboard'; }, 1500);
+      });
+
+      // boot
+      createStopwatch();
+      addStopwatchBtn.addEventListener('click', createStopwatch);
+      startAllBtn.addEventListener('click', () => { stopwatches.forEach(sw => sw.start()); });
+      pauseAllBtn.addEventListener('click', () => { stopwatches.forEach(sw => sw.pause()); });
+      resetAllBtn.addEventListener('click', () => { stopwatches.forEach(sw => sw.reset()); });
+    });
+  </script>
+</body>
+</html>
